@@ -1,0 +1,83 @@
+{
+  "name": "file-header-comments",
+  "displayName": "yo code",
+  "description": "Adds a short top-of-file summary comment explaining what each file does for other developers, using your VS Code chat model.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.150.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "This extension edits files in your workspace."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "yoCode.annotateWorkspace",
+        "title": "yo code: Sync Summary Comments in Workspace"
+      },
+      {
+        "command": "yoCode.annotateCurrentFile",
+        "title": "yo code: Update Summary for Current File"
+      },
+      {
+        "command": "yoCode.selectModel",
+        "title": "yo code: Choose Model"
+      }
+    ],
+    "configuration": {
+      "title": "yo code",
+      "properties": {
+        "yoCode.annotateOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Add or refresh the summary comment whenever a file is saved or created."
+        },
+        "yoCode.scanOnStartup": {
+          "type": "boolean",
+          "default": false,
+          "description": "Scan the whole workspace when VS Code starts. This can send many files to the model."
+        },
+        "yoCode.modelFamily": {
+          "type": "string",
+          "default": "",
+          "description": "Chat model family to use (empty = first available). Use the 'yo code: Choose Model' command to pick one."
+        },
+        "yoCode.maxSnippetChars": {
+          "type": "number",
+          "default": 8000,
+          "description": "Maximum number of characters of each file sent to the model."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile && npm run lint",
+    "lint": "eslint src",
+    "test": "vscode-test",
+    "package": "vsce package --no-dependencies --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "24.x",
+    "@types/vscode": "^1.150.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0",
+    "eslint": "^10.5.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.61.1"
+  }
+}

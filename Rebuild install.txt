@@ -1,0 +1,10 @@
+Rebuild and reinstall the extension (run in PowerShell from the project folder):
+
+npm install; npm run compile; npx @vscode/vsce package --no-dependencies --allow-missing-repository --skip-license; code --install-extension (Get-ChildItem file-header-comments-*.vsix | Sort-Object LastWriteTime -Descending | Select-Object -First 1).Name --force
+
+Then run "Developer: Reload Window" in VS Code.
+
+Notes:
+- The version in the .vsix name comes from package.json, so no manual edit is needed.
+- Day-to-day development: press F5 to launch a test window, or run "npm run watch".
+- Checks: "npm run lint" and "npm test".
