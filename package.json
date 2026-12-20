@@ -1,14 +1,26 @@
 {
   "name": "file-header-comments",
   "displayName": "yo code",
-  "description": "Adds a short top-of-file summary comment explaining what each file does for other developers, using your VS Code chat model.",
-  "version": "0.1.0",
+  "description": "Automatically writes a multi-line description (what the file does, how it works, key parts) at the top of every source file you open. Works offline, and uses your VS Code chat model when one is available.",
+  "version": "0.2.0",
   "publisher": "local",
+  "license": "UNLICENSED",
+  "icon": "media/icon.png",
   "engines": {
-    "vscode": "^1.150.0"
+    "vscode": "^1.95.0"
   },
   "categories": [
+    "Programming Languages",
     "Other"
+  ],
+  "keywords": [
+    "comments",
+    "documentation",
+    "file header",
+    "summary",
+    "ai",
+    "copilot",
+    "multi-language"
   ],
   "activationEvents": [
     "onStartupFinished"
@@ -17,46 +29,103 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "This extension edits files in your workspace."
+      "description": "yo code edits files in your workspace, so it is disabled in untrusted workspaces."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "yo code needs files on disk."
     }
   },
   "contributes": {
     "commands": [
-      {
-        "command": "yoCode.annotateWorkspace",
-        "title": "yo code: Sync Summary Comments in Workspace"
-      },
-      {
-        "command": "yoCode.annotateCurrentFile",
-        "title": "yo code: Update Summary for Current File"
-      },
-      {
-        "command": "yoCode.selectModel",
-        "title": "yo code: Choose Model"
-      }
+      { "command": "yoCode.annotateCurrentFile", "title": "yo code: Update Summary for Current File" },
+      { "command": "yoCode.annotateWorkspace", "title": "yo code: Sync Summaries Across Workspace" },
+      { "command": "yoCode.removeCurrentFile", "title": "yo code: Remove Summary from Current File" },
+      { "command": "yoCode.removeWorkspace", "title": "yo code: Remove All Summaries and Pause" },
+      { "command": "yoCode.selectModel", "title": "yo code: Choose AI Model" },
+      { "command": "yoCode.toggle", "title": "yo code: Pause / Resume Automatic Summaries" },
+      { "command": "yoCode.showMenu", "title": "yo code: Show Menu" },
+      { "command": "yoCode.showLog", "title": "yo code: Show Log" }
     ],
+    "menus": {
+      "editor/context": [
+        { "command": "yoCode.annotateCurrentFile", "group": "yocode@1", "when": "editorTextFocus && resourceScheme == file" }
+      ]
+    },
     "configuration": {
       "title": "yo code",
       "properties": {
+        "yoCode.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Master switch. When off, nothing is written automatically."
+        },
+        "yoCode.annotateOnView": {
+          "type": "boolean",
+          "default": true,
+          "description": "Write or refresh the summary when you open a file or switch to its tab."
+        },
         "yoCode.annotateOnSave": {
           "type": "boolean",
           "default": true,
-          "description": "Add or refresh the summary comment whenever a file is saved or created."
+          "description": "Refresh the summary when a file is saved or created."
         },
         "yoCode.scanOnStartup": {
           "type": "boolean",
           "default": false,
-          "description": "Scan the whole workspace when VS Code starts. This can send many files to the model."
+          "description": "Summarize the whole workspace when VS Code starts (can be slow in big projects)."
+        },
+        "yoCode.useAI": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use a VS Code chat model (for example GitHub Copilot) for richer descriptions. Falls back to built-in offline analysis when none is available."
         },
         "yoCode.modelFamily": {
           "type": "string",
           "default": "",
-          "description": "Chat model family to use (empty = first available). Use the 'yo code: Choose Model' command to pick one."
+          "description": "Preferred chat model family. Leave empty to pick a fast model automatically."
+        },
+        "yoCode.detail": {
+          "type": "string",
+          "enum": ["brief", "standard", "detailed"],
+          "default": "standard",
+          "description": "How much to write in each header."
+        },
+        "yoCode.wrapColumn": {
+          "type": "number",
+          "default": 80,
+          "minimum": 40,
+          "maximum": 160,
+          "description": "Maximum line length of the generated comment."
         },
         "yoCode.maxSnippetChars": {
           "type": "number",
-          "default": 8000,
-          "description": "Maximum number of characters of each file sent to the model."
+          "default": 12000,
+          "minimum": 1000,
+          "description": "Maximum number of characters of each file sent to the AI model."
+        },
+        "yoCode.maxFileKb": {
+          "type": "number",
+          "default": 512,
+          "minimum": 1,
+          "description": "Files larger than this are skipped."
+        },
+        "yoCode.saveAfterEdit": {
+          "type": "boolean",
+          "default": true,
+          "description": "Save the file right after the header is written so it never shows as modified."
+        },
+        "yoCode.excludeGlobs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Extra glob patterns of files to leave alone, for example **/vendor/**."
+        },
+        "yoCode.excludeLanguages": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["markdown"],
+          "description": "Language names or VS Code language ids to leave alone (lower or upper case)."
         }
       }
     }
@@ -65,17 +134,20 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "pretest": "npm run compile && npm run lint",
     "lint": "eslint src",
-    "test": "vscode-test",
-    "package": "vsce package --no-dependencies --allow-missing-repository"
+    "pretest": "npm run compile && npm run lint",
+    "test": "node scripts/run-unit-tests.js && vscode-test",
+    "test:unit": "npm run compile && node scripts/run-unit-tests.js",
+    "docs": "npm run compile && node scripts/generate-language-docs.js",
+    "package": "vsce package --no-dependencies --allow-missing-repository --skip-license"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
-    "@types/node": "24.x",
-    "@types/vscode": "^1.150.0",
+    "@types/node": "22.x",
+    "@types/vscode": "1.95.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.0.0",
+    "@vscode/vsce": "^3.0.0",
     "eslint": "^10.5.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.61.1"

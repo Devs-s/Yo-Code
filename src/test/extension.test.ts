@@ -1,3 +1,7 @@
+/**
+ * @file-summary: The file contains unit tests to verify the registration of commands in a Visual Studio Code extension. [@summary-hash:af79cba1]
+ */
+
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 

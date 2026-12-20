@@ -1,7 +1,5 @@
-// A launch configuration that compiles the extension and then opens it inside a new window
-// Use IntelliSense to learn about possible attributes.
-// Hover to view descriptions of existing attributes.
-// For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+// Press F5 to open a new VS Code window with the extension loaded.
+// Integration tests: run "npm test" (uses @vscode/test-cli) or the Extension Test Runner view.
 {
 	"version": "0.2.0",
 	"configurations": [

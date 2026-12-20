@@ -15,6 +15,18 @@
 				"kind": "build",
 				"isDefault": true
 			}
+		},
+		{
+			"type": "npm",
+			"script": "compile",
+			"problemMatcher": "$tsc",
+			"label": "npm: compile"
+		},
+		{
+			"type": "npm",
+			"script": "test:unit",
+			"label": "npm: test:unit",
+			"group": "test"
 		}
 	]
 }
