@@ -10,6 +10,9 @@ package-lock.json
 src/**
 scripts/**
 docs/**
+Tests/**
+.github/**
+requirements.txt
 out/test/**
 **/*.map
 **/*.ts

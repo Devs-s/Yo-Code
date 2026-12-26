@@ -58,6 +58,11 @@ export const STYLES = {
   dquote: line('dquote', '" '),
   bslash: line('bslash', '\\ '),
   haml: line('haml', '-# '),
+  star: line('star', '* '),
+  apl: line('apl', '⍝ '),
+  lol: line('lol', 'BTW '),
+  nb: line('nb', 'NB. '),
+  dnl: line('dnl', 'dnl '),
   pug: line('pug', '//- '),
   c: block('c', '/*', ' * ', ' */', [
     [/\*\//g, '* /'],
@@ -116,4 +121,36 @@ export function renderComment(style: CommentStyle, lines: readonly string[], eol
   }
   const body = safe.map((text) => (text ? style.linePrefix + text : style.linePrefix.trimEnd()));
   return [style.open, ...body, style.close].join(eol);
+}
+
+/** Escapes a delimiter inside text by inserting a space after its first character. */
+function spaced(token: string): RegExp {
+  return new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+}
+
+/**
+ * Builds a style from a user-supplied comment syntax: a line prefix such as
+ * "//" or "#", or a block "open close" pair such as "/* *\/" or "<!-- -->".
+ * Returns null when the text is not a safe, recognisable comment syntax.
+ */
+export function parseCustomComment(syntax: string): CommentStyle | null {
+  const text = syntax.trim();
+  if (!text || text.length > 24 || /[\r\n]/.test(text)) {
+    return null;
+  }
+  const parts = text.split(/\s+/);
+  const token = /^[^\sA-Za-z0-9_]{1,8}$|^(?:REM|BTW|NB\.|dnl)$/;
+  if (parts.length === 1) {
+    return token.test(parts[0]) ? line(`custom:${parts[0]}`, `${parts[0]} `) : null;
+  }
+  if (parts.length === 2 && token.test(parts[0]) && token.test(parts[1]) && parts[0] !== parts[1]) {
+    const [open, close] = parts;
+    const forbid: Forbid = [
+      [spaced(close), `${close[0]} ${close.slice(1)}`.trimEnd()],
+      [spaced(open), `${open[0]} ${open.slice(1)}`.trimEnd()],
+    ];
+    const star = open === '/*';
+    return block(`custom:${open} ${close}`, open, star ? ' * ' : '  ', star ? ` ${close}` : close, forbid);
+  }
+  return null;
 }

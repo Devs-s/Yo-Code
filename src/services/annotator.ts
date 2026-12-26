@@ -110,13 +110,21 @@ export class Annotator {
         return 'skipped';
       }
 
+      const text = doc.getText();
+      if (text.includes('\uFFFD')) {
+        // The file is not valid UTF-8 in this editor; saving would corrupt it.
+        this.lastSkipReason = 'unsupported';
+        return 'skipped';
+      }
       const aiPossible = this.models.canTry();
-      const prepared = prepare(doc.getText(), uri.fsPath, doc.languageId, {
+      const prepared = prepare(text, uri.fsPath, doc.languageId, {
         maxChars: settings.maxFileKb * 1024,
         excludeLanguages: settings.excludeLanguages,
         upgradeStatic: aiPossible && !this.upgradeTried.has(id),
         force: reason === 'command',
         eol: doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n',
+        rootPath: vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath,
+        skipGenerated: settings.skipGenerated,
       });
       if (prepared.kind === 'skip') {
         this.lastSkipReason = prepared.reason;
@@ -168,7 +176,7 @@ export class Annotator {
         return 'skipped';
       }
 
-      const { edit } = buildEdit(prepared, description, source, settings.wrapColumn);
+      const { edit } = buildEdit(prepared, description, source, settings.wrapColumn, settings.maxHeaderLines);
       if (!(await this.apply(doc, edit))) {
         return 'failed';
       }

@@ -33,6 +33,9 @@ const fakeVscode = {
   EventEmitter,
   MarkdownString,
   StatusBarAlignment: { Left: 1, Right: 2 },
+  ExtensionMode: { Production: 1, Development: 2, Test: 3 },
+  Uri: { file: (fsPath: string) => ({ fsPath }), joinPath: (base: { fsPath: string }, ...parts: string[]) => ({ fsPath: [base.fsPath, ...parts].join('/') }), parse: (value: string) => ({ value }) },
+  env: { openExternal: () => Promise.resolve(true) },
   ConfigurationTarget: { Global: 1, Workspace: 2 },
   ProgressLocation: { Notification: 15 },
   CancellationTokenSource: class {
@@ -80,10 +83,17 @@ const originalLoad = (Module as unknown as { _load: (...args: unknown[]) => unkn
 const ext = require('../../extension') as typeof import('../../extension');
 const { getSettings } = require('../../config') as typeof import('../../config');
 
-function makeContext() {
+function makeContext(mode = 2) {
   const state = new Map<string, unknown>();
   const memento = { get: (k: string, d?: unknown) => (state.has(k) ? state.get(k) : d), update: async (k: string, v: unknown) => void state.set(k, v) };
-  return { subscriptions: [] as Array<{ dispose(): void }>, workspaceState: memento, globalState: memento };
+  return {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    workspaceState: memento,
+    globalState: memento,
+    globalStorageUri: { fsPath: '/tmp/yocode-storage' },
+    extensionMode: mode,
+    extension: { packageJSON: { name: 'file-header-comments', publisher: 'local', version: '0.3.0' } },
+  };
 }
 
 test('activation registers exactly the commands declared in package.json', () => {
@@ -119,4 +129,13 @@ test('commands do not throw when no editor or folder is open', async () => {
     await Promise.resolve(registered.get(id)!());
   }
   context.subscriptions.forEach((s) => s.dispose());
+});
+
+test('in a production install the updater schedules checks and cleans up its timers', () => {
+  registered.clear();
+  const context = makeContext(1);
+  ext.activate(context as never);
+  assert.ok(registered.has('yoCode.checkForUpdates'));
+  context.subscriptions.forEach((s) => s.dispose()); // must not leave timers running
+  ext.deactivate();
 });

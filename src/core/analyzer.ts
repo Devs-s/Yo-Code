@@ -7,7 +7,7 @@
 import { Family, LanguageSpec } from './languages';
 import { lineToken } from './commentStyles';
 import { extractRequirements, Requirements } from './requirements';
-import { detectStubs, StubFinding } from './stubs';
+import { detectDataPlaceholders, detectStubs, StubFinding } from './stubs';
 import { baseName, cleanText, indexLines, unique } from './text';
 
 export interface Declaration {
@@ -16,6 +16,16 @@ export interface Declaration {
   /** One-based line number. */
   line: number;
   indent: number;
+  /** First sentences of the doc comment or docstring that belongs to this declaration. */
+  doc?: string;
+  /** Name with its parameter list, for example "load(path, options)". */
+  signature?: string;
+}
+
+export interface TodoItem {
+  line: number;
+  tag: string;
+  text: string;
 }
 
 export interface Facts {
@@ -40,12 +50,18 @@ export interface Facts {
   functionCount: number;
   /** What the file needs from its environment to really work. */
   requirements: Requirements;
+  todos: TodoItem[];
+  errorHandling: { tries: number; throws: number };
+  /** The biggest functions by line span (only those of 30+ lines). */
+  longestFunctions: Array<{ name: string; lines: number; line: number }>;
 }
 
 interface Rule {
   re: RegExp;
   kind: string | ((m: RegExpExecArray) => string);
   name: (m: RegExpExecArray) => string;
+  /** Extra check on the surrounding lines (for example "the next line opens a brace"). */
+  confirm?: (lines: string[], index: number) => boolean;
 }
 
 const r = (re: RegExp, kind: Rule['kind'], group: number | ((m: RegExpExecArray) => string) = 1): Rule => ({
@@ -53,6 +69,38 @@ const r = (re: RegExp, kind: Rule['kind'], group: number | ((m: RegExpExecArray)
   kind,
   name: typeof group === 'number' ? (m) => m[group] ?? '' : group,
 });
+
+
+const NOT_A_METHOD = '(?:return|else|new|await|throw|delete|case|goto|using|yield|typeof|nameof|if|for|while|switch|do|catch|lock|foreach|sizeof|defined|typedef|namespace|static_assert)';
+
+/**
+ * A member function defined inside a class or struct: indented, a return type
+ * followed by a name and a parameter list, and a body that opens on the same
+ * line or on the next one.
+ */
+const INDENTED_METHOD: Rule = {
+  re: new RegExp(
+    `^\\s+(?!${NOT_A_METHOD}\\b)(?:(?:public|private|protected|internal|static|virtual|override|abstract|async|sealed|extern|unsafe|new|inline|constexpr|explicit|friend|final|const|readonly|partial)\\s+)*[\\w:<>,.*&~\\[\\]?]+(?:\\s+[\\w:<>,.*&~\\[\\]?]+)*?[\\s*&]+([A-Za-z_~]\\w*)\\s*\\([^;{}]*\\)?\\s*(?:const|noexcept|override|final|volatile|\\s)*(?:throws\\s+[\\w.,\\s]+)?(?:\\{.*)?$`
+  ),
+  kind: 'method',
+  name: (m) => m[1],
+  confirm: (lines, index) => {
+    const line = lines[index];
+    if (/\{/.test(line)) {
+      return true;
+    }
+    if (!/\)\s*(?:const|noexcept|override|final|volatile|\s)*(?:throws\s+[\w.,\s]+)?$/.test(line)) {
+      return false;
+    }
+    for (let j = index + 1; j < Math.min(lines.length, index + 3); j++) {
+      const next = lines[j].trim();
+      if (next) {
+        return next.startsWith('{');
+      }
+    }
+    return false;
+  },
+};
 
 const MODS_JVM = '(?:(?:public|private|protected|internal|abstract|final|sealed|static|open|data|case|inline|value|annotation|companion|partial|new|override|suspend|operator|infix|tailrec|actual|expect)\\s+)*';
 
@@ -87,16 +135,19 @@ const DECLARATION_RULES: Record<Family, Rule[]> = {
     r(new RegExp(`^\\s*${MODS_JVM}def\\s+([A-Za-z_]\\w*)`), 'method'),
     r(/^\s*(?:(?:public|private|protected|static|final|abstract|synchronized|native|default)\s+)+(?:<[^>]+>\s+)?[\w.<>[\],?]+(?:\s+[\w.<>[\],?]+)*?\s+([A-Za-z_]\w*)\s*\([^;{]*\)?\s*(?:throws\s+[\w.,\s]+)?\s*(?:\{.*)?$/, 'method'),
     r(/^\s*function\s+([A-Za-z_]\w*)\s*\(/, 'function'),
+    INDENTED_METHOD,
   ],
   csharp: [
     r(new RegExp(`^\\s*${MODS_JVM}(class|interface|struct|enum|record)\\s+([A-Za-z_]\\w*)`), (m) => m[1], 2),
     r(/^\s*(?:(?:public|private|protected|internal|static|virtual|override|abstract|async|sealed|extern|unsafe|new)\s+)+[\w<>[\],.?]+(?:\s+[\w<>[\],.?]+)*?\s+([A-Za-z_]\w*)\s*\([^;]*\)\s*(?:where\s+[^{]+)?(?:\{.*|=>.*)?$/, 'method'),
+    INDENTED_METHOD,
   ],
   c: [
     r(/^\s*@(interface|implementation|protocol)\s+(\w+)/, (m) => m[1], 2),
     r(/^\s*(?:typedef\s+)?(struct|union|enum|class|namespace)\s+([A-Za-z_]\w*)\b(?![^{;]*;)/, (m) => m[1], 2),
     r(/^\s*#\s*define\s+([A-Za-z_]\w*)/, 'macro'),
     r(/^(?!\s*(?:return|else|if|while|for|switch|case|typedef|using|do|goto|new|delete)\b)[A-Za-z_][\w\s*&:<>,~]*?[\s*&]([A-Za-z_~][\w:~]*)\s*\([^;{}]*\)\s*(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?(?:\{|$)/, 'function'),
+    INDENTED_METHOD,
   ],
   swift: [
     r(/^\s*(?:(?:public|private|fileprivate|internal|open|final|static|class|override|mutating|@\w+)\s+)*(class|struct|enum|protocol|extension|actor)\s+([A-Za-z_]\w*)/, (m) => m[1], 2),
@@ -334,6 +385,99 @@ function extractLeadingDoc(lines: string[], spec: LanguageSpec, tokens: string[]
   return text.length > 320 ? `${text.slice(0, 317).trimEnd()}...` : text;
 }
 
+
+const DECORATOR_LINE = /^\s*(?:@[\w.]+(?:\(.*\))?|\[[\w\s,.()="':]+\]|#\[.*\]|export\s*|public\s*)\s*$/;
+const DIRECTIVE_COMMENT = /^(?:\/\/|#|--|;)\s*(?:eslint|prettier|@ts-|noqa|pragma|region|endregion|nolint|istanbul|c8|jshint|vim?:|-\*-)/i;
+
+/** The comment block directly above a declaration (JSDoc, ///, # lines, block comments). */
+function commentAbove(lines: string[], index: number, tokens: string[]): string | null {
+  let i = index - 1;
+  while (i >= 0 && DECORATOR_LINE.test(lines[i])) {
+    i--;
+  }
+  if (i < 0) {
+    return null;
+  }
+  const parts: string[] = [];
+  const t = lines[i].trim();
+  if (/\*\/\s*$/.test(t)) {
+    let j = i;
+    while (j >= 0 && i - j < 80 && !/\/\*/.test(lines[j])) {
+      j--;
+    }
+    if (j < 0 || !/\/\*/.test(lines[j])) {
+      return null;
+    }
+    for (let k = j; k <= i; k++) {
+      parts.push(stripCommentDecor(lines[k]));
+    }
+  } else if (startsWithComment(t.toLowerCase(), tokens) && !DIRECTIVE_COMMENT.test(t)) {
+    while (i >= 0 && parts.length < 16) {
+      const line = lines[i].trim();
+      if (!startsWithComment(line.toLowerCase(), tokens) || DIRECTIVE_COMMENT.test(line)) {
+        break;
+      }
+      parts.unshift(stripCommentDecor(line));
+      i--;
+    }
+  } else {
+    return null;
+  }
+  return cleanDoc(parts);
+}
+
+function cleanDoc(parts: string[]): string | null {
+  const kept = parts.filter((line) => line && !/^(?:TODO|FIXME|HACK|XXX)\b/i.test(line) && !/^@(?:param|returns?|return|throws?|type|template|see|since|example|deprecated)\b/i.test(line) && !NOISE_DOC.test(line) && /[A-Za-z]/.test(line));
+  const text = cleanText(kept.join(' '));
+  if (text.length < 8) {
+    return null;
+  }
+  const sentences = text.match(/[^.!?]+[.!?]+(?:\s|$)/g);
+  const picked = sentences ? sentences.slice(0, 2).join(' ').trim() : text;
+  return picked.length > 240 ? `${picked.slice(0, 237).trimEnd()}...` : picked;
+}
+
+/** Python-style docstring directly under the declaration. */
+function docstringBelow(lines: string[], index: number): string | null {
+  for (let i = index + 1; i < Math.min(lines.length, index + 4); i++) {
+    const t = lines[i].trim();
+    if (!t) {
+      continue;
+    }
+    const m = /^[rRuUbB]?("""|\'\'\')(.*)$/.exec(t);
+    if (!m) {
+      return null;
+    }
+    const collected = [m[2]];
+    if (!m[2].includes(m[1])) {
+      for (let j = i + 1; j < Math.min(lines.length, i + 20); j++) {
+        collected.push(lines[j]);
+        if (lines[j].includes(m[1])) {
+          break;
+        }
+      }
+    }
+    return cleanDoc(collected.join(' ').split(m[1])[0].split('\n').map((l) => l.trim()));
+  }
+  return null;
+}
+
+function signatureOf(line: string, name: string): string | undefined {
+  const text = line.trim().replace(/\s*(?:\{|=>|\bdo\b\s*$|:\s*$|=\s*$).*$/, '');
+  const at = text.indexOf(name);
+  if (at < 0) {
+    return undefined;
+  }
+  const from = text.slice(at);
+  const after = from.slice(name.length).trimStart();
+  if (!after.startsWith('(') && !after.startsWith('<') && !after.startsWith('[')) {
+    return undefined;
+  }
+  return from.length > 110 ? `${from.slice(0, 107).trimEnd()}...` : from;
+}
+
+const FUNCTION_LIKE = new Set(['function', 'method', 'procedure', 'trigger']);
+
 function detectRole(fsPath: string): string | null {
   const normalized = fsPath.replace(/\\/g, '/').toLowerCase();
   for (const [re, role] of ROLE_RULES) {
@@ -415,7 +559,7 @@ export function analyze(body: string, spec: LanguageSpec, fsPath: string): Facts
     if (declarations.length < 800) {
       for (const rule of rules) {
         const m = rule.re.exec(line);
-        if (m) {
+        if (m && (!rule.confirm || rule.confirm(lines, index))) {
           const kind = typeof rule.kind === 'function' ? rule.kind(m) : rule.kind;
           const name = rule.name(m).trim();
           if (name && name.length < 80 && !/^(?:if|for|while|switch|return|else|catch)$/.test(name)) {
@@ -428,13 +572,53 @@ export function analyze(body: string, spec: LanguageSpec, fsPath: string): Facts
     }
   });
 
+  // Per-declaration documentation, signatures and sizes.
+  for (let n = 0; n < declarations.length && n < 600; n++) {
+    const decl = declarations[n];
+    const index = decl.line - 1;
+    decl.doc = (family === 'py' ? docstringBelow(lines, index) : null) ?? commentAbove(lines, index, tokens) ?? undefined;
+    if (FUNCTION_LIKE.has(decl.kind)) {
+      decl.signature = signatureOf(lines[index], decl.name);
+    }
+  }
+  const longestFunctions: Facts['longestFunctions'] = [];
+  declarations.forEach((decl, n) => {
+    if (!FUNCTION_LIKE.has(decl.kind)) {
+      return;
+    }
+    const next = declarations.slice(n + 1).find((d) => d.indent <= decl.indent);
+    const span = (next ? next.line : lines.length + 1) - decl.line;
+    if (span >= 30) {
+      longestFunctions.push({ name: decl.name, lines: span, line: decl.line });
+    }
+  });
+  longestFunctions.sort((a, b) => b.lines - a.lines);
+
+  const todos: TodoItem[] = [];
+  lines.forEach((line, n) => {
+    if (todos.length >= 60 || !/\b(?:TODO|FIXME|HACK|XXX)\b/.test(line)) {
+      return;
+    }
+    const m = /\b(TODO|FIXME|HACK|XXX)\b[:\s(!-]*(.*)$/.exec(line);
+    if (m) {
+      todos.push({ line: n + 1, tag: m[1], text: cleanText(m[2].replace(/\*\/\s*$|-->\s*$/, '')).slice(0, 110) });
+    }
+  });
+  const errorHandling = {
+    tries: (codeBuffer.join('\n').match(/\b(?:try|rescue|catch|except)\b/g) ?? []).length,
+    throws: (codeBuffer.join('\n').match(/\b(?:throw|raise|panic!?)\b/g) ?? []).length,
+  };
+
   const role = detectRole(fsPath);
   const imports = extractImports(body, family);
-  const stubInfo = detectStubs(lines, declarations, {
-    family,
-    isComment: (lower) => startsWithComment(lower, tokens),
-    isTest: role === TEST_ROLE,
-  });
+  const stubInfo =
+    family === 'yaml' || family === 'ini'
+      ? { findings: detectDataPlaceholders(lines, family), functionCount: 0 }
+      : detectStubs(lines, declarations, {
+          family,
+          isComment: (lower) => startsWithComment(lower, tokens),
+          isTest: role === TEST_ROLE,
+        });
   const signals = SIGNALS.filter((signal) => signal.re.test(body)).map((signal) => signal.id);
   let entryPoint: string | null = null;
   for (const [re, label] of ENTRY_POINT_RULES) {
@@ -463,5 +647,8 @@ export function analyze(body: string, spec: LanguageSpec, fsPath: string): Facts
     stubs: stubInfo.findings,
     functionCount: stubInfo.functionCount,
     requirements: extractRequirements(codeBuffer.join('\n'), family, imports),
+    todos,
+    errorHandling,
+    longestFunctions: longestFunctions.slice(0, 5),
   };
 }

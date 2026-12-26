@@ -6,7 +6,7 @@ import { Declaration, Facts } from './analyzer';
 import { Family } from './languages';
 import { capitalize, cleanText, ensureSentence, humanize, joinList, pluralize, unique } from './text';
 
-export type DetailLevel = 'brief' | 'standard' | 'detailed';
+export type DetailLevel = 'brief' | 'standard' | 'detailed' | 'comprehensive';
 
 export interface KeyPart {
   name: string;
@@ -49,6 +49,8 @@ export const DETAIL_LIMITS: Record<DetailLevel, DetailLimits> = {
   brief: { parts: 3, deps: 5, howSentences: 2, notes: 1, stubs: 3, needs: 2 },
   standard: { parts: 8, deps: 10, howSentences: 4, notes: 3, stubs: 8, needs: 6 },
   detailed: { parts: 15, deps: 16, howSentences: 7, notes: 5, stubs: 20, needs: 10 },
+  // No fixed section sizes in practice: the header line budget (see render.ts) keeps it realistic.
+  comprehensive: { parts: 400, deps: 80, howSentences: 40, notes: 60, stubs: 300, needs: 80 },
 };
 
 const DATA_FAMILIES: ReadonlySet<Family> = new Set(['yaml', 'ini']);
@@ -133,15 +135,21 @@ function pickParts(decls: Declaration[], limit: number): Declaration[] {
 
 function describePart(decl: Declaration, stubNames: ReadonlySet<string>): KeyPart {
   const words = humanize(decl.name);
-  const plain = decl.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const about = words && words !== plain ? `: ${words}` : '';
   const flag = stubNames.has(decl.name) ? ' [STUB]' : '';
-  return { name: decl.name, purpose: `${capitalize(decl.kind)} at line ${decl.line}${about}${flag}` };
+  // A single word that merely repeats the name ("Id" for Id) says nothing, so it is left out.
+  const repeatsName = !words || (!words.includes(' ') && words === decl.name.toLowerCase());
+  const what = decl.doc ?? (repeatsName ? '' : capitalize(words));
+  const where = `${decl.kind}, line ${decl.line}`;
+  const text = what ? `${what.replace(/[.]$/, '')}. (${where})` : `(${where})`;
+  return { name: decl.signature ?? decl.name, purpose: `${text}${flag}` };
 }
 
 function buildStatus(facts: Facts): string {
   const n = facts.stubs.length;
   const total = facts.functionCount;
+  if (n > 0 && total === 0) {
+    return `Contains ${pluralize(n, 'placeholder value')} that must be replaced.`;
+  }
   if (n > 0) {
     if (total > 0 && n >= total) {
       return `Stub only: none of the ${pluralize(total, 'function')} really works yet.`;
@@ -162,8 +170,12 @@ function buildNeeds(facts: Facts, limit: number): string[] {
   const r = facts.requirements;
   const needs: string[] = [];
   if (facts.stubs.length > 0) {
-    const names = unique(facts.stubs.map((s) => s.name)).slice(0, 6);
-    needs.push(`Real implementations of: ${names.join(', ')} (currently stubs).`);
+    const names = unique(facts.stubs.map((s) => s.name)).slice(0, 8);
+    needs.push(
+      facts.functionCount === 0
+        ? `Real values for: ${names.join(', ')}.`
+        : `Real implementations of: ${names.join(', ')} (currently stubs).`
+    );
   }
   if (r.envVars.length > 0) {
     needs.push(`Environment variables: ${r.envVars.join(', ')}.`);
@@ -214,7 +226,7 @@ export function describeStatically(facts: Facts, detail: DetailLevel): Descripti
   }
   const joiner = facts.role ? ' and' : '';
   if (facts.declarations.length > 0) {
-    const names = unique(parts.slice(0, 3).map((p) => p.name));
+    const names = unique(parts.filter((p) => !['namespace', 'impl', 'macro', 'module'].includes(p.kind)).slice(0, 3).map((p) => p.name));
     if (isData) {
       lead += `${joiner} defines ${pluralize(facts.declarations.length, 'entry', 'entries')}`;
     } else {
@@ -239,7 +251,21 @@ export function describeStatically(facts: Facts, detail: DetailLevel): Descripti
   }
   const behaviours = facts.signals.map((s) => SIGNAL_PHRASES[s]).filter(Boolean);
   if (behaviours.length > 0) {
-    how.push(`At runtime it ${joinList(behaviours.slice(0, 4))}.`);
+    how.push(`At runtime it ${joinList(behaviours.slice(0, 6))}.`);
+  }
+  if (facts.errorHandling.tries > 0 || facts.errorHandling.throws > 0) {
+    const bits: string[] = [];
+    if (facts.errorHandling.tries > 0) {
+      bits.push(`handles errors in ${pluralize(facts.errorHandling.tries, 'place')}`);
+    }
+    if (facts.errorHandling.throws > 0) {
+      bits.push(`raises errors in ${pluralize(facts.errorHandling.throws, 'place')}`);
+    }
+    how.push(`It ${joinList(bits)}.`);
+  }
+  if (facts.longestFunctions.length > 0) {
+    const big = facts.longestFunctions.slice(0, 3).map((f) => `${f.name} (about ${f.lines} lines)`);
+    how.push(`The largest functions are ${joinList(big)}.`);
   }
   const commentShare = facts.totalLines > 0 ? Math.round((facts.commentLines / facts.totalLines) * 100) : 0;
   how.push(
@@ -248,8 +274,12 @@ export function describeStatically(facts: Facts, detail: DetailLevel): Descripti
 
   // ---- notes ----
   const notes: string[] = [];
-  if (facts.todoCount > 0) {
-    notes.push(`Contains ${pluralize(facts.todoCount, 'TODO/FIXME marker')}.`);
+  const todoLimit = detail === 'comprehensive' ? 25 : 3;
+  facts.todos.slice(0, todoLimit).forEach((todo) => {
+    notes.push(`${todo.tag} (line ${todo.line})${todo.text ? `: ${todo.text}` : ''}`);
+  });
+  if (facts.todos.length > todoLimit) {
+    notes.push(`${facts.todos.length - todoLimit} more TODO/FIXME markers are not listed.`);
   }
   if (facts.requirements.mockNames.length > 0) {
     notes.push(`Uses mock or fake data: ${facts.requirements.mockNames.join(', ')}.`);
@@ -291,9 +321,11 @@ export function mergeStaticFindings(ai: Description, fromStatic: Description, de
 /** Normalises text coming from a model so it cannot break the header or fake the markers. */
 export function sanitizeDescription(desc: Description, detail: DetailLevel): Description {
   const limits = DETAIL_LIMITS[detail];
-  const clean = (text: string, max: number): string => {
+  const scale = detail === 'comprehensive' ? 3 : 1;
+  const clean = (text: string, base: number): string => {
+    const max = base * scale;
     const value = cleanText(text.replace(/@file-summary|@summary-hash:?/gi, 'summary header'));
-    return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
+    return value.length > max ? `${value.slice(0, max - 1).trimEnd()}...` : value;
   };
   return {
     summary: clean(desc.summary, 700),
@@ -302,9 +334,9 @@ export function sanitizeDescription(desc: Description, detail: DetailLevel): Des
       .map((s) => ({ name: clean(s.name, 60), line: s.line, problem: clean(s.problem, 240) }))
       .filter((s) => s.name)
       .slice(0, limits.stubs),
-    howItWorks: desc.howItWorks.map((p) => clean(p, 900)).filter(Boolean).slice(0, 6),
+    howItWorks: desc.howItWorks.map((p) => clean(p, 900)).filter(Boolean).slice(0, Math.max(6, limits.howSentences)),
     keyParts: desc.keyParts
-      .map((p) => ({ name: clean(p.name, 60), purpose: clean(p.purpose, 200) }))
+      .map((p) => ({ name: clean(p.name, 80), purpose: clean(p.purpose, 200) }))
       .filter((p) => p.name)
       .slice(0, limits.parts),
     needs: desc.needs.map((n) => clean(n, 260)).filter(Boolean).slice(0, limits.needs),

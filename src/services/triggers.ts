@@ -4,7 +4,7 @@ import { getSettings } from '../config';
 import { CONFIG_SECTION, SAVE_DEBOUNCE_MS, STARTUP_DELAY_MS, VIEW_DELAY_MS } from '../constants';
 import { StatusBar } from '../ui/statusBar';
 import { Annotator, Reason } from './annotator';
-import { syncWorkspace } from './workspaceScan';
+import { scanFolders, ScanDeps } from './bulkScan';
 import { Logger } from '../ui/logger';
 
 /**
@@ -22,7 +22,8 @@ export class Triggers implements vscode.Disposable {
     private readonly annotator: Annotator,
     private readonly models: ModelProvider,
     private readonly status: StatusBar,
-    private readonly log: Logger
+    private readonly log: Logger,
+    private readonly scanDeps: ScanDeps
   ) {}
 
   start(): void {
@@ -61,7 +62,7 @@ export class Triggers implements vscode.Disposable {
         });
       }
       if (settings.enabled && settings.scanOnStartup) {
-        void syncWorkspace(this.annotator, this.models, this.log, false);
+        void scanFolders(this.scanDeps, (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri), 'annotate', false);
       }
     }, STARTUP_DELAY_MS);
   }

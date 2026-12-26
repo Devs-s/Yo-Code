@@ -38,9 +38,16 @@ const LICENSE_RE = /copyright|licen[sc]e|spdx-license|all rights reserved|permis
 const MAX_SCAN_LINES = 400;
 const MAX_PROLOG_LINES = 6;
 
-/** Text of a line with its comment starter removed. */
-function contentOf(lineText: string): string {
-  return lineText.trimStart().replace(COMMENT_START_RE, '');
+/** Text of a line with its comment starter removed (uses the language's own token when it is a line style). */
+function contentOf(lineText: string, style: CommentStyle): string {
+  const trimmed = lineText.trimStart();
+  if (style.kind === 'line') {
+    const token = lineToken(style);
+    if (trimmed.slice(0, token.length).toLowerCase() === token.toLowerCase()) {
+      return trimmed.slice(token.length).trimStart();
+    }
+  }
+  return trimmed.replace(COMMENT_START_RE, '');
 }
 
 export function computeHash(body: string): string {
@@ -73,7 +80,7 @@ export function findHeader(text: string, spec: LanguageSpec): HeaderMatch | null
 
   for (let i = 0; i < limit; i++) {
     const current = lineAt(i);
-    if (!current.includes(MARKER) || !contentOf(current).startsWith(MARKER)) {
+    if (!current.includes(MARKER) || !contentOf(current, style).startsWith(MARKER)) {
       continue;
     }
 
@@ -129,12 +136,14 @@ export function findHeader(text: string, spec: LanguageSpec): HeaderMatch | null
       continue;
     }
 
+    // The header owns exactly one blank line after it (the separator we write); any others belong to the file.
     let next = last + 1;
-    while (next < lines.length && lineAt(next).trim() === '') {
+    if (next < lines.length && lineAt(next).trim() === '') {
       next++;
     }
     return {
-      start: lines[first].start,
+      // A byte-order mark in front of the header belongs to the file, not to the header.
+      start: lines[first].start + (first === 0 && text.charCodeAt(0) === 0xfeff ? 1 : 0),
       end: next < lines.length ? lines[next].start : text.length,
       hash: hashMatch[1],
       source: (hashMatch[2] as SummarySource | undefined) ?? null,
@@ -230,7 +239,13 @@ export function findInsertion(text: string, spec: LanguageSpec): Insertion | nul
   const afterLic = skipLicense(text, lines, index, spec.style);
   if (afterLic > index) {
     index = afterLic;
-    afterLicense = true;
+    // Place the header after the blank line(s) that already separate the licence from the code.
+    let skippedBlank = false;
+    while (index < lines.length && text.slice(lines[index].start, lines[index].end).trim() === '') {
+      index++;
+      skippedBlank = true;
+    }
+    afterLicense = !skippedBlank;
   }
 
   const offset = index < lines.length ? (index === 0 ? bom : lines[index].start) : text.length;

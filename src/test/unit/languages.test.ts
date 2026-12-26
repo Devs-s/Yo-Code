@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allLanguages, extensionCount, hasKnownName, languageDefinitions, resolveLanguage } from '../../core/languages';
+import { allLanguages, extensionCount, hasKnownName, languageDefinitions, resolveLanguage, setCustomLanguages } from '../../core/languages';
 
 const resolve = (file: string, text = '', id?: string) => resolveLanguage(file, id, () => text)?.name;
 
@@ -69,4 +69,36 @@ test('the table is big and internally consistent', () => {
   assert.equal(new Set(allLanguages().map((l) => l.key)).size, allLanguages().length, 'duplicate language names');
   assert.ok(hasKnownName('x/y/main.rs'));
   assert.ok(!hasKnownName('x/y/readme.unknownext'));
+});
+
+test('custom languages from settings win over built-ins and can be removed again', () => {
+  const rejected = setCustomLanguages([
+    { match: '.foo', comment: '//' },
+    { match: '.bar', comment: '/* */' },
+    { match: '.py', comment: ';' },
+    { match: 'Fooscript', comment: '<!-- -->' },
+    { match: '.bad', comment: 'letters' },
+    { match: '', comment: '#' },
+  ]);
+  assert.equal(rejected.length, 2);
+  assert.equal(resolve('a.foo'), 'Custom (.foo)');
+  assert.equal(resolve('x.BAR'), 'Custom (.bar)');
+  assert.equal(resolve('a.py'), 'Custom (.py)', 'user rules override built-in ones');
+  assert.equal(resolve('Fooscript'), 'Custom (fooscript)');
+  assert.equal(resolve('a.bad'), undefined);
+  assert.ok(hasKnownName('x/y.foo'));
+  setCustomLanguages([]);
+  assert.equal(resolve('a.foo'), undefined);
+  assert.equal(resolve('a.py'), 'Python');
+});
+
+test('newly added languages and ambiguity rules', () => {
+  assert.equal(resolve('a.ino'), 'Arduino');
+  assert.equal(resolve('a.prg'), 'xBase (Clipper/Harbour/FoxPro)');
+  assert.equal(resolve('a.apl'), 'APL');
+  assert.equal(resolve('a.lol'), 'LOLCODE');
+  assert.equal(resolve('a.vala'), 'Vala / Genie');
+  assert.equal(resolve('a.cl', '(defun foo (x) x)\n'), 'Common Lisp');
+  assert.equal(resolve('a.cl', '__kernel void k(__global float* a) {}\n'), 'OpenCL');
+  assert.equal(resolve('a.bf'), undefined, 'Brainfuck has no safe comment syntax and is never touched');
 });

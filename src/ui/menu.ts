@@ -19,6 +19,7 @@ export async function showMenu(): Promise<void> {
       run: exec(COMMANDS.toggle),
     },
     { label: '$(sparkle) Choose AI model', run: exec(COMMANDS.selectModel) },
+    { label: '$(cloud-download) Check for updates', run: exec(COMMANDS.checkForUpdates) },
     { label: '$(trash) Remove description from this file', run: exec(COMMANDS.removeCurrentFile) },
     { label: '$(trash) Remove all descriptions and pause', run: exec(COMMANDS.removeWorkspace) },
     { label: '$(output) Show log', run: exec(COMMANDS.showLog) },

@@ -59,6 +59,7 @@ const fakeVscode = {
   languages: { match: () => 0 },
   workspace: {
     getConfiguration: () => ({ get: (_key: string, fallback: unknown) => fallback }),
+    getWorkspaceFolder: () => undefined,
     asRelativePath: (uri: { fsPath: string } | string) => (typeof uri === 'string' ? uri : uri.fsPath),
     fs: {
       stat: async (uri: { fsPath: string }) => ({ type: 1, size: files.get(uri.fsPath)?.text.length ?? 0 }),
@@ -148,7 +149,7 @@ test('offline: writes a multi-line header, saves, and is idempotent', async () =
   assert.equal(await annotator.annotate(uri('/p/a.py'), token, 'view'), 'updated');
   const text = files.get('/p/a.py')!.text;
   assert.match(text, /^# @file-summary\n# This Python source file defines 1 function, including greet\./);
-  assert.match(text, /# Key parts:\n#   - greet: Function at line 3/);
+  assert.match(text, /# Key parts:\n#   - greet\(name\) \(function, line 3\)/);
   assert.match(text, /\(static\)\n\nimport os/);
   assert.equal(files.get('/p/a.py')!.dirty, false, 'file must be saved');
   assert.ok(saved.includes('/p/a.py'));

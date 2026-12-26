@@ -9,6 +9,7 @@ import { truncateMiddle } from './text';
 const DETAIL_INSTRUCTIONS: Record<DetailLevel, string> = {
   brief: 'SUMMARY: 1-2 sentences. HOW IT WORKS: 1-2 sentences. KEY PARTS: at most 3 items. STUBS: at most 3. NEEDS TO WORK: at most 2. NOTES: only if essential.',
   standard: 'SUMMARY: 2-3 sentences. HOW IT WORKS: 3-5 sentences. KEY PARTS: at most 8 items. STUBS: at most 8. NEEDS TO WORK: at most 6. NOTES: 0-3 short items.',
+  comprehensive: 'Be thorough, like a senior engineer documenting the file for a new teammate. SUMMARY: 3-6 sentences. HOW IT WORKS: as long as needed (up to about 15 sentences) covering control flow, data structures, algorithms, error handling, concurrency and side effects. KEY PARTS: every significant function, class and type with its parameters and what it returns (up to 60 items). STUBS: every one. NEEDS TO WORK: every requirement. NOTES: every pitfall, assumption and TODO that matters. Do not pad: never repeat the code, stay factual, and stay well under 1 comment line per 3 lines of code.',
   detailed: 'SUMMARY: 3-4 sentences. HOW IT WORKS: 5-8 sentences covering control flow, data structures and algorithms. KEY PARTS: at most 15 items. STUBS: at most 20. NEEDS TO WORK: at most 10. NOTES: up to 5 items.',
 };
 

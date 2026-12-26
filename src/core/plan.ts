@@ -18,7 +18,7 @@ import {
 } from './header';
 import { LanguageSpec, resolveLanguage } from './languages';
 import { renderComment } from './commentStyles';
-import { renderDescription } from './render';
+import { renderWithinBudget } from './render';
 import { detectEol } from './text';
 
 export type SkipReason =
@@ -43,6 +43,10 @@ export interface PrepareOptions {
   force?: boolean;
   /** Line ending to use for new text; detected from the file when omitted. */
   eol?: string;
+  /** Workspace / scan root: excluded directory names are only looked for below it. */
+  rootPath?: string;
+  /** Skip files that look machine-generated (default true). */
+  skipGenerated?: boolean;
 }
 
 export interface Skipped {
@@ -70,7 +74,7 @@ export interface TextEdit {
 const skip = (reason: SkipReason): Skipped => ({ kind: 'skip', reason });
 
 export function prepare(text: string, fsPath: string, languageId: string | undefined, options: PrepareOptions): Prepared | Skipped {
-  if (isExcludedPath(fsPath)) {
+  if (isExcludedPath(fsPath, options.rootPath)) {
     return skip('excluded');
   }
   if (text.trim().length === 0) {
@@ -91,7 +95,7 @@ export function prepare(text: string, fsPath: string, languageId: string | undef
   if (excluded.includes(spec.key) || (languageId !== undefined && excluded.includes(languageId.toLowerCase()))) {
     return skip('excluded-language');
   }
-  if (looksGenerated(text)) {
+  if (options.skipGenerated !== false && looksGenerated(text)) {
     return skip('generated');
   }
   if (looksMinified(text)) {
@@ -138,8 +142,15 @@ export function applyEdit(text: string, edit: TextEdit): string {
   return text.slice(0, edit.start) + edit.newText + text.slice(edit.end);
 }
 
-function makeEdit(p: Prepared, description: Description, source: SummarySource, width: number, hash: string): TextEdit {
-  const lines = renderDescription(description, Math.max(30, width - prefixLength(p.spec.style)), hash, source);
+function makeEdit(
+  p: Prepared,
+  description: Description,
+  source: SummarySource,
+  width: number,
+  hash: string,
+  budget: number | undefined
+): TextEdit {
+  const { lines } = renderWithinBudget(description, Math.max(30, width - prefixLength(p.spec.style)), hash, source, budget);
   const comment = renderComment(p.spec.style, lines, p.eol);
 
   if (p.header) {
@@ -148,10 +159,9 @@ function makeEdit(p: Prepared, description: Description, source: SummarySource, 
   }
 
   const insertion = p.insertion as Insertion;
-  const rest = p.text.slice(insertion.offset);
-  const nextIsBlank = /^[ \t]*(?:\r?\n|$)/.test(rest);
+  const atEnd = insertion.offset >= p.text.length;
   const newText =
-    (insertion.needsEol ? p.eol : '') + (insertion.leadingBlank ? p.eol : '') + comment + p.eol + (nextIsBlank ? '' : p.eol);
+    (insertion.needsEol ? p.eol : '') + (insertion.leadingBlank ? p.eol : '') + comment + p.eol + (atEnd ? '' : p.eol);
   return { start: insertion.offset, end: insertion.offset, newText };
 }
 
@@ -160,11 +170,23 @@ function makeEdit(p: Prepared, description: Description, source: SummarySource, 
  * the body *as it will be after the edit*, so the header is recognised as
  * up to date immediately afterwards (no regeneration loops).
  */
-export function buildEdit(p: Prepared, description: Description, source: SummarySource, width: number): { edit: TextEdit; hash: string } {
-  const trial = applyEdit(p.text, makeEdit(p, description, source, width, '00000000'));
+/** Header size limit in lines: 40% of the file's length, at least 40, at most `maxHeaderLines`. */
+export function headerBudget(totalLines: number, maxHeaderLines: number | undefined): number | undefined {
+  return maxHeaderLines ? Math.min(maxHeaderLines, Math.max(40, Math.ceil(totalLines * 0.4))) : undefined;
+}
+
+export function buildEdit(
+  p: Prepared,
+  description: Description,
+  source: SummarySource,
+  width: number,
+  maxHeaderLines?: number
+): { edit: TextEdit; hash: string } {
+  const budget = headerBudget(p.facts.totalLines, maxHeaderLines);
+  const trial = applyEdit(p.text, makeEdit(p, description, source, width, '00000000', budget));
   const found = findHeader(trial, p.spec);
   const hash = computeHash(found ? stripHeader(trial, found) : trial);
-  return { edit: makeEdit(p, description, source, width, hash), hash };
+  return { edit: makeEdit(p, description, source, width, hash, budget), hash };
 }
 
 /** Edit that deletes an existing header (and the blank line after it). */

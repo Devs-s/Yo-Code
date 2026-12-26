@@ -26,19 +26,21 @@ function sampleFor(def: { name: string }): string {
 
 test('every language: insert, detect, stay up to date, and remove cleanly', () => {
   for (const def of languageDefinitions()) {
-    const file = def.exts.length ? `sample${def.exts[0]}` : def.files[0];
+    const byIdOnly = def.exts.length === 0 && def.files.length === 0;
+    const file = def.exts.length ? `sample${def.exts[0]}` : (def.files[0] ?? 'sample.txt');
+    const id = byIdOnly ? def.ids[0] : undefined;
     const text = sampleFor(def);
-    const { out, p } = annotate(text, file);
+    const { out, p } = annotate(text, file, {}, id);
 
     const header = findHeader(out, p.spec);
     assert.ok(header, `${def.name}: header not found after insert\n${out}`);
     assert.equal(header.hash, computeHash(stripHeader(out, header)), `${def.name}: hash mismatch`);
     assert.equal(header.source, 'static');
 
-    const again = prepare(out, file, undefined, OPTIONS);
+    const again = prepare(out, file, id, OPTIONS);
     assert.deepEqual(again, { kind: 'skip', reason: 'up-to-date' }, `${def.name}: not idempotent`);
 
-    const removal = buildRemoval(out, file, undefined);
+    const removal = buildRemoval(out, file, id);
     assert.ok(removal, `${def.name}: nothing to remove`);
     const restored = out.slice(0, removal.start) + out.slice(removal.end);
     assert.equal(restored, text, `${def.name}: removal did not restore the original`);
@@ -144,6 +146,10 @@ test('CRLF files and byte-order marks survive', () => {
   const bom = annotate('\uFEFFdef f():\n    return 1\n', 'a.py').out;
   assert.ok(bom.startsWith('\uFEFF# @file-summary'), JSON.stringify(bom.slice(0, 30)));
   assert.equal(bom.split('\uFEFF').length, 2);
+  const original = '\uFEFFdef f():\n    return 1\n';
+  const removal = buildRemoval(bom, 'a.py', undefined);
+  assert.ok(removal);
+  assert.equal(bom.slice(0, removal.start) + bom.slice(removal.end), original, 'removal must keep the BOM');
 });
 
 test('file without trailing newline and header-only edge cases', () => {

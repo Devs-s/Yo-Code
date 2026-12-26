@@ -1,0 +1,67 @@
+# Publishes a GitHub Release (with the installable .vsix and its SHA-256) whenever the
+# version in package.json has no release yet. The yo code extension checks
+# https://github.com/Devs-s/Yo-Code/releases/latest and installs new versions by itself.
+#
+# To ship an update: bump "version" in package.json (or run scripts/release.ps1) and push.
+name: Release
+
+on:
+  push:
+    branches: [master, main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'Tests/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run compile
+      - run: npm run lint
+      - run: npm run test:unit
+
+      - name: Read version
+        id: v
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Check whether this version is already released
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.v.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package the extension
+        if: steps.exists.outputs.exists == 'false'
+        run: |
+          npm run package
+          FILE="file-header-comments-${{ steps.v.outputs.version }}.vsix"
+          sha256sum "$FILE" | awk -v f="$FILE" '{print $1"  "f}' > "$FILE.sha256"
+          ls -l "$FILE" "$FILE.sha256"
+
+      - name: Publish the release
+        if: steps.exists.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.v.outputs.version }}"
+          FILE="file-header-comments-$VERSION.vsix"
+          gh release create "v$VERSION" "$FILE" "$FILE.sha256" \
+            --title "yo code $VERSION" \
+            --generate-notes \
+            --target "${{ github.sha }}"

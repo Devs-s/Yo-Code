@@ -3,7 +3,8 @@ import { ModelProvider } from '../ai/modelProvider';
 import { getSettings, updateSetting } from '../config';
 import { COMMANDS, EXTENSION_NAME } from '../constants';
 import { Annotator, Outcome } from '../services/annotator';
-import { removeAllHeaders, syncWorkspace } from '../services/workspaceScan';
+import { scanFolders, ScanDeps } from '../services/bulkScan';
+import { Updater } from '../services/updater';
 import { Logger } from '../ui/logger';
 import { showMenu } from '../ui/menu';
 import { StatusBar } from '../ui/statusBar';
@@ -13,6 +14,8 @@ interface Deps {
   models: ModelProvider;
   status: StatusBar;
   log: Logger;
+  scan: ScanDeps;
+  updater: Updater;
 }
 
 const MESSAGES: Record<Outcome, string> = {
@@ -62,7 +65,7 @@ async function chooseModel(models: ModelProvider): Promise<void> {
 }
 
 export function registerCommands(deps: Deps): vscode.Disposable[] {
-  const { annotator, models, status, log } = deps;
+  const { annotator, models, status, log, scan, updater } = deps;
   return [
     vscode.commands.registerCommand(COMMANDS.annotateCurrentFile, async () => {
       const uri = activeFileUri();
@@ -81,7 +84,22 @@ export function registerCommands(deps: Deps): vscode.Disposable[] {
       void vscode.window.showInformationMessage(MESSAGES[outcome]);
     }),
 
-    vscode.commands.registerCommand(COMMANDS.annotateWorkspace, () => syncWorkspace(annotator, models, log, true)),
+    vscode.commands.registerCommand(COMMANDS.annotateWorkspace, () =>
+      scanFolders(scan, (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri), 'annotate', true)
+    ),
+
+    vscode.commands.registerCommand(COMMANDS.annotateFolder, async (target?: vscode.Uri) => {
+      let folder = target;
+      if (!folder) {
+        const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Describe this folder' });
+        folder = picked?.[0];
+      }
+      if (folder) {
+        await scanFolders(scan, [folder], 'annotate', true);
+      }
+    }),
+
+    vscode.commands.registerCommand(COMMANDS.checkForUpdates, () => updater.check(true)),
 
     vscode.commands.registerCommand(COMMANDS.removeCurrentFile, async () => {
       const uri = activeFileUri();
@@ -101,7 +119,10 @@ export function registerCommands(deps: Deps): vscode.Disposable[] {
       );
     }),
 
-    vscode.commands.registerCommand(COMMANDS.removeWorkspace, () => removeAllHeaders(annotator, log)),
+    vscode.commands.registerCommand(COMMANDS.removeWorkspace, async () => {
+      await scanFolders(scan, (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri), 'remove', true);
+      status.refresh();
+    }),
     vscode.commands.registerCommand(COMMANDS.selectModel, () => chooseModel(models)),
 
     vscode.commands.registerCommand(COMMANDS.toggle, async () => {

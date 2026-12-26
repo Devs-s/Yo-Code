@@ -1,8 +1,8 @@
 {
   "name": "file-header-comments",
   "displayName": "yo code",
-  "description": "Automatically writes a multi-line description (what the file does, how it works, key parts) at the top of every source file you open. Works offline, and uses your VS Code chat model when one is available.",
-  "version": "0.2.0",
+  "description": "Automatically writes a comprehensive description at the top of every source file: what it does, how it works, key parts, which functions are stubs or fake successes, and what it needs to really work. 330+ languages, scales to 300,000-file projects, works offline, uses your VS Code chat model when available, and updates itself from GitHub.",
+  "version": "0.3.0",
   "publisher": "local",
   "license": "UNLICENSED",
   "icon": "media/icon.png",
@@ -20,7 +20,10 @@
     "summary",
     "ai",
     "copilot",
-    "multi-language"
+    "multi-language",
+    "stub detection",
+    "bulk",
+    "auto-update"
   ],
   "activationEvents": [
     "onStartupFinished"
@@ -38,18 +41,61 @@
   },
   "contributes": {
     "commands": [
-      { "command": "yoCode.annotateCurrentFile", "title": "yo code: Update Summary for Current File" },
-      { "command": "yoCode.annotateWorkspace", "title": "yo code: Sync Summaries Across Workspace" },
-      { "command": "yoCode.removeCurrentFile", "title": "yo code: Remove Summary from Current File" },
-      { "command": "yoCode.removeWorkspace", "title": "yo code: Remove All Summaries and Pause" },
-      { "command": "yoCode.selectModel", "title": "yo code: Choose AI Model" },
-      { "command": "yoCode.toggle", "title": "yo code: Pause / Resume Automatic Summaries" },
-      { "command": "yoCode.showMenu", "title": "yo code: Show Menu" },
-      { "command": "yoCode.showLog", "title": "yo code: Show Log" }
+      {
+        "command": "yoCode.annotateCurrentFile",
+        "title": "yo code: Update Summary for Current File"
+      },
+      {
+        "command": "yoCode.annotateWorkspace",
+        "title": "yo code: Sync Summaries Across Workspace"
+      },
+      {
+        "command": "yoCode.annotateFolder",
+        "title": "yo code: Sync Summaries in This Folder"
+      },
+      {
+        "command": "yoCode.removeCurrentFile",
+        "title": "yo code: Remove Summary from Current File"
+      },
+      {
+        "command": "yoCode.removeWorkspace",
+        "title": "yo code: Remove All Summaries and Pause"
+      },
+      {
+        "command": "yoCode.selectModel",
+        "title": "yo code: Choose AI Model"
+      },
+      {
+        "command": "yoCode.toggle",
+        "title": "yo code: Pause / Resume Automatic Summaries"
+      },
+      {
+        "command": "yoCode.showMenu",
+        "title": "yo code: Show Menu"
+      },
+      {
+        "command": "yoCode.showLog",
+        "title": "yo code: Show Log"
+      },
+      {
+        "command": "yoCode.checkForUpdates",
+        "title": "yo code: Check for Updates"
+      }
     ],
     "menus": {
       "editor/context": [
-        { "command": "yoCode.annotateCurrentFile", "group": "yocode@1", "when": "editorTextFocus && resourceScheme == file" }
+        {
+          "command": "yoCode.annotateCurrentFile",
+          "group": "yocode@1",
+          "when": "editorTextFocus && resourceScheme == file"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "yoCode.annotateFolder",
+          "group": "yocode@1",
+          "when": "explorerResourceIsFolder"
+        }
       ]
     },
     "configuration": {
@@ -87,9 +133,27 @@
         },
         "yoCode.detail": {
           "type": "string",
-          "enum": ["brief", "standard", "detailed"],
-          "default": "standard",
+          "enum": [
+            "brief",
+            "standard",
+            "detailed",
+            "comprehensive"
+          ],
+          "default": "comprehensive",
+          "enumDescriptions": [
+            "A few lines.",
+            "A short, balanced description.",
+            "A fuller description.",
+            "Everything worth saying: every function with its signature and documentation, every TODO, every requirement. Size is still capped by maxHeaderLines."
+          ],
           "description": "How much to write in each header."
+        },
+        "yoCode.maxHeaderLines": {
+          "type": "number",
+          "default": 400,
+          "minimum": 20,
+          "maximum": 5000,
+          "description": "Upper limit for the length of one header in lines. The header is also capped at about 40% of the file's own length (never below 40 lines), so it can never be unrealistically large."
         },
         "yoCode.wrapColumn": {
           "type": "number",
@@ -100,7 +164,7 @@
         },
         "yoCode.maxSnippetChars": {
           "type": "number",
-          "default": 12000,
+          "default": 24000,
           "minimum": 1000,
           "description": "Maximum number of characters of each file sent to the AI model."
         },
@@ -117,15 +181,92 @@
         },
         "yoCode.excludeGlobs": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": [],
           "description": "Extra glob patterns of files to leave alone, for example **/vendor/**."
         },
         "yoCode.excludeLanguages": {
           "type": "array",
-          "items": { "type": "string" },
-          "default": ["markdown"],
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "markdown"
+          ],
           "description": "Language names or VS Code language ids to leave alone (lower or upper case)."
+        },
+        "yoCode.skipGenerated": {
+          "type": "boolean",
+          "default": true,
+          "description": "Leave machine-generated files alone (auto-generated markers, protoc/Qt moc output, designer files)."
+        },
+        "yoCode.customLanguages": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "required": [
+              "match",
+              "comment"
+            ],
+            "properties": {
+              "match": {
+                "type": "string",
+                "description": "A file extension such as .prg, or an exact file name."
+              },
+              "comment": {
+                "type": "string",
+                "description": "Comment syntax: a line prefix such as //, #, -- or ;  or two tokens (open then close) such as /* */ or <!-- -->."
+              }
+            }
+          },
+          "description": "Teach yo code a language it does not know, for example [{ \"match\": \".prg\", \"comment\": \"//\" }]. These win over built-in rules."
+        },
+        "yoCode.respectGitignore": {
+          "type": "boolean",
+          "default": true,
+          "description": "When scanning a folder or workspace, skip everything your .gitignore files ignore."
+        },
+        "yoCode.bulkConcurrency": {
+          "type": "number",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 32,
+          "description": "How many files are processed in parallel during a workspace or folder scan."
+        },
+        "yoCode.bulkUseAI": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also use the AI model during workspace scans. Slow and costly for big projects; offline headers are upgraded to AI headers automatically when you open each file."
+        },
+        "yoCode.autoUpdate": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "ask",
+            "off"
+          ],
+          "default": "auto",
+          "enumDescriptions": [
+            "Download and install new versions from GitHub automatically.",
+            "Ask before installing a new version.",
+            "Never check for updates."
+          ],
+          "description": "Keeps yo code up to date from its GitHub releases."
+        },
+        "yoCode.updateRepository": {
+          "type": "string",
+          "default": "Devs-s/Yo-Code",
+          "description": "GitHub repository (owner/name) whose releases supply updates."
+        },
+        "yoCode.updateCheckHours": {
+          "type": "number",
+          "default": 6,
+          "minimum": 1,
+          "maximum": 168,
+          "description": "How often to check for a new version."
         }
       }
     }
@@ -139,7 +280,8 @@
     "test": "node scripts/run-unit-tests.js && vscode-test",
     "test:unit": "npm run compile && node scripts/run-unit-tests.js",
     "docs": "npm run compile && node scripts/generate-language-docs.js",
-    "package": "vsce package --no-dependencies --allow-missing-repository --skip-license"
+    "package": "vsce package --no-dependencies --allow-missing-repository --skip-license",
+    "test:corpus": "npm run compile && node scripts/corpus-report.js"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
@@ -151,5 +293,13 @@
     "eslint": "^10.5.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.61.1"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Devs-s/Yo-Code.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Devs-s/Yo-Code/issues"
+  },
+  "homepage": "https://github.com/Devs-s/Yo-Code#readme"
 }

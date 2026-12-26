@@ -121,7 +121,7 @@ test('static description reports status, stubs and what is needed', () => {
   assert.equal(d.stubs.length, 5);
   assert.equal(d.stubs[0].name, 'sendEmail');
   assert.match(d.stubs[0].problem, /Email sent successfully/);
-  assert.ok(d.keyParts.some((p) => p.name === 'sendEmail' && p.purpose.includes('[STUB]')));
+  assert.ok(d.keyParts.some((p) => p.name.startsWith('sendEmail') && p.purpose.includes('[STUB]')));
   assert.ok(d.needs[0].startsWith('Real implementations of: sendEmail, loadModel'));
   assert.ok(d.needs.some((n) => n.includes('OPENAI_API_KEY')));
   assert.ok(d.needs.some((n) => n.includes('axios')));
@@ -167,4 +167,76 @@ NOTES: none`;
   assert.equal(none.status, '');
   assert.deepEqual(none.stubs, []);
   assert.deepEqual(none.needs, []);
+});
+
+test('C++, C# and Java member functions are found and stubs among them are flagged', () => {
+  const cpp = facts(
+    'w.cpp',
+    `namespace engine {
+class Widget {
+public:
+    Widget(int id) : id_(id) {}
+    int Id() const { return id_; }
+    void Update(float dt) {
+        for (auto& c : children_) { c.Update(dt); }
+        if (dt > 0) { elapsed_ += dt; }
+        else if (dt < 0) { elapsed_ = 0; }
+    }
+    bool Send(const std::string& msg) { std::cout << "sent"; return true; }
+    virtual void Render()
+    {
+    }
+    static int Count() { return 3; }
+};
+}`
+  );
+  assert.deepEqual(cpp.declarations.filter((d) => d.kind === 'method').map((d) => d.name), ['Id', 'Update', 'Send', 'Render', 'Count']);
+  assert.deepEqual(cpp.stubs.map((s) => `${s.name}:${s.kind}`), ['Send:fake', 'Render:empty']);
+
+  const cs = facts(
+    'P.cs',
+    `namespace Game {
+  public class Player {
+    public void Run() { Console.WriteLine("started"); }
+    void Hidden(int a)
+    {
+        var x = new List<int>();
+        foreach (var i in x) { Process(i); }
+        using (var s = Open()) { s.Read(); }
+        lock (this) { a++; }
+        return Compute(a);
+    }
+    async Task Load() { throw new NotImplementedException(); }
+  }
+}`
+  );
+  assert.deepEqual(cs.declarations.filter((d) => d.kind === 'method').map((d) => d.name), ['Run', 'Hidden', 'Load']);
+  assert.deepEqual(cs.stubs.map((s) => `${s.name}:${s.kind}`), ['Run:fake', 'Load:not-implemented']);
+
+  const java = facts('A.java', 'public class A {\n    void helper(int x) {\n        if (x > 0) { return; }\n        while (true) { x++; }\n    }\n}\n');
+  assert.deepEqual(java.declarations.filter((d) => d.kind === 'method').map((d) => d.name), ['helper']);
+});
+
+test('function and stub detection for functional, Lisp, Erlang, SQL, assembly and generic languages', () => {
+  assert.deepEqual(stubNames('a.hs', 'sendMail :: String -> IO ()\nsendMail to = putStrLn "Mail sent!"\nloadModel :: FilePath -> IO Model\nloadModel p = undefined\ndouble :: Int -> Int\ndouble x = x * 2\n'), ['sendMail:fake', 'loadModel:not-implemented']);
+  assert.deepEqual(stubNames('a.ml', 'let send_mail to_ = print_endline "Mail sent!"\nlet load_model p = failwith "not implemented"\nlet double x = x * 2\n'), ['send_mail:fake', 'load_model:not-implemented']);
+  assert.deepEqual(stubNames('a.clj', '(defn send-mail [to] (println "Mail sent!"))\n(defn double-it [x] (* x 2))\n(defn noop-thing [x])\n'), ['send-mail:fake', 'noop-thing:empty']);
+  assert.deepEqual(stubNames('a.lisp', '(defun send-mail (to) (format t "Mail sent!"))\n(defun load-model (p) (error "not implemented"))\n(defun double-it (x) (* x 2))\n'), ['send-mail:fake', 'load-model:not-implemented']);
+  assert.deepEqual(stubNames('a.erl', '-module(m).\nsend_mail(To) -> ok.\nload_model(P) -> erlang:error(not_implemented).\ndouble(X) -> X * 2.\n'), ['send_mail:empty', 'load_model:not-implemented']);
+  assert.deepEqual(stubNames('a.ex', 'defmodule M do\n  def send_mail(to), do: :ok\n  def load(p) do\n    raise "not implemented"\n  end\n  def double(x), do: x * 2\nend\n'), ['send_mail:empty', 'load:not-implemented']);
+  assert.deepEqual(stubNames('a.sql', "CREATE PROCEDURE send_mail(IN a int)\nBEGIN\n  SELECT 'Mail sent!';\nEND;\nCREATE PROCEDURE do_work(IN a int)\nBEGIN\n  UPDATE t SET x = a WHERE id = 1;\nEND;\n"), ['send_mail:fake']);
+  assert.deepEqual(stubNames('a.asm', 'section .text\ninit_hw:\n  ret\nreal_fn:\n  mov eax, [ebp+8]\n  add eax, 2\n  ret\n.loop:\n  dec ecx\n  jnz .loop\n'), ['init_hw:empty']);
+  assert.deepEqual(stubNames('a.zig', 'pub fn sendMail(to: []const u8) void {\n}\npub fn double(x: i32) i32 {\n    return x * 2;\n}\n'), ['sendMail:empty']);
+  assert.deepEqual(stubNames('a.nim', 'proc sendMail(to: string) =\n  discard\nproc doubleIt(x: int): int =\n  return x * 2\n'), ['sendMail:empty']);
+  assert.deepEqual(stubNames('a.kt', 'fun load(p: String): Model = TODO()\nfun double(x: Int) = x * 2\n'), ['load:not-implemented']);
+  assert.deepEqual(stubNames('a.scala', 'object A {\n  def load(p: String): Model = ???\n  def double(x: Int): Int = x * 2\n}\n'), ['load:not-implemented']);
+});
+
+test('placeholder values in configuration files are reported as stubs', () => {
+  const yaml = facts('a.yml', 'database:\n  host: localhost\n  password: changeme\n  api_key: YOUR_API_KEY\n  region: <region>\n  port: 5432\n');
+  assert.deepEqual(yaml.stubs.map((s) => s.name), ['password', 'api_key', 'region']);
+  const d = describeStatically(yaml, 'standard');
+  assert.match(d.status, /^Contains 3 placeholder values that must be replaced\./);
+  assert.ok(d.needs[0].startsWith('Real values for: password, api_key, region'));
+  assert.deepEqual(facts('a.toml', '[server]\ntoken = "TODO"\nname = "x"\n').stubs.map((s) => s.name), ['token']);
 });

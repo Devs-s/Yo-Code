@@ -5,7 +5,7 @@
  */
 import * as path from 'node:path';
 import { baseName, extName } from './text';
-import { CommentStyle, STYLES, StyleKey } from './commentStyles';
+import { CommentStyle, parseCustomComment, STYLES, StyleKey } from './commentStyles';
 
 /** Coarse language families; the analyzer picks its regular expressions from these. */
 export type Family =
@@ -78,7 +78,7 @@ d('C', 'c', 'c', ['c'], ['.c', '.h']);
 d('C++', 'c', 'c', ['cpp'], ['.cpp', '.cc', '.cxx', '.c++', '.cp', '.hpp', '.hh', '.hxx', '.h++', '.ipp', '.tpp', '.inl', '.ixx', '.cppm']);
 d('Objective-C', 'c', 'c', ['objective-c', 'objective-cpp'], ['.mm']);
 d('CUDA', 'c', 'c', ['cuda-cpp', 'cuda'], ['.cu', '.cuh']);
-d('OpenCL', 'c', 'c', ['opencl'], ['.cl']);
+d('OpenCL', 'c', 'c', ['opencl'], []);
 d('C#', 'slash', 'csharp', ['csharp'], ['.cs', '.csx']);
 d('Java', 'c', 'jvm', ['java'], ['.java']);
 d('Kotlin', 'c', 'jvm', ['kotlin'], ['.kt', '.kts']);
@@ -88,8 +88,8 @@ d('Go', 'c', 'go', ['go'], ['.go']);
 d('Rust', 'slash', 'rust', ['rust'], ['.rs']);
 d('Swift', 'slash', 'swift', ['swift'], ['.swift'], { prolog: [{ re: /^\/\/\s*swift-tools-version/i, maxLine: 0 }] });
 d('Zig', 'slash', 'generic', ['zig'], ['.zig']);
-d('D', 'c', 'generic', ['d'], ['.d', '.di']);
-d('Nim', 'hash', 'py', ['nim'], ['.nim', '.nims', '.nimble']);
+d('D', 'c', 'c', ['d'], ['.d', '.di']);
+d('Nim', 'hash', 'generic', ['nim'], ['.nim', '.nims', '.nimble']);
 d('Crystal', 'hash', 'ruby', ['crystal'], ['.cr']);
 d('V', 'slash', 'go', ['v'], ['.vv']);
 d('Odin', 'slash', 'generic', ['odin'], ['.odin']);
@@ -102,13 +102,13 @@ d('Cairo', 'slash', 'generic', ['cairo'], ['.cairo']);
 d('Carbon', 'slash', 'generic', ['carbon'], ['.carbon']);
 d('Solidity', 'c', 'jvm', ['solidity'], ['.sol']);
 d('Vyper', 'hash', 'py', ['vyper'], ['.vy']);
-d('Mojo', 'hash', 'py', ['mojo'], ['.mojo']);
+d('Mojo', 'hash', 'generic', ['mojo'], ['.mojo']);
 d('Haxe', 'c', 'jvm', ['haxe'], ['.hx']);
 d('ActionScript', 'c', 'jvm', ['actionscript'], ['.as']);
 d('GameMaker Language', 'slash', 'generic', ['gml'], ['.gml']);
 d('Jai', 'slash', 'generic', ['jai'], ['.jai']);
 d('Squirrel', 'slash', 'generic', ['squirrel'], ['.nut']);
-d('GDScript', 'hash', 'py', ['gdscript'], ['.gd']);
+d('GDScript', 'hash', 'generic', ['gdscript'], ['.gd']);
 d('Apex', 'c', 'jvm', ['apex'], ['.apex', '.trigger']);
 d('Chapel', 'c', 'generic', ['chapel'], ['.chpl']);
 d('AIDL', 'c', 'jvm', ['aidl'], ['.aidl']);
@@ -177,7 +177,7 @@ d('Erlang', 'percent2', 'erlang', ['erlang'], ['.erl', '.hrl', '.escript']);
 d('Elixir', 'hash', 'elixir', ['elixir'], ['.ex', '.exs']);
 d('Prolog', 'percent', 'generic', ['prolog'], ['.prolog']);
 d('Clojure', 'semi2', 'lisp', ['clojure'], ['.clj', '.cljs', '.cljc']);
-d('Common Lisp', 'semi2', 'lisp', ['lisp', 'commonlisp'], ['.lisp', '.lsp', '.cl', '.asd']);
+d('Common Lisp', 'semi2', 'lisp', ['lisp', 'commonlisp'], ['.lisp', '.lsp', '.asd']);
 d('Emacs Lisp', 'semi2', 'lisp', ['emacs-lisp'], ['.el']);
 d('Scheme', 'semi2', 'lisp', ['scheme'], ['.scm', '.ss', '.sld']);
 d('Racket', 'semi2', 'lisp', ['racket'], ['.rkt'], { prolog: [{ re: /^#lang\b/, maxLine: 0 }] });
@@ -260,7 +260,7 @@ d('Dockerfile', 'hash', 'docker', ['dockerfile'], ['.dockerfile'], {
   files: ['dockerfile', 'containerfile'],
   prolog: [{ re: /^#\s*(?:syntax|escape|check)\s*=/i, maxLine: 3 }],
 });
-d('Makefile', 'hash', 'make', ['makefile'], ['.mk', '.mak', '.make'], { files: ['makefile', 'gnumakefile', 'bsdmakefile'] });
+d('Makefile', 'hash', 'make', ['makefile'], ['.mk', '.mak', '.make', '.makefile'], { files: ['makefile', 'gnumakefile', 'bsdmakefile'] });
 d('CMake', 'hash', 'make', ['cmake'], ['.cmake'], { files: ['cmakelists.txt'] });
 d('Ninja', 'hash', 'make', ['ninja'], ['.ninja']);
 d('Meson', 'hash', 'py', ['meson'], [], { files: ['meson.build', 'meson_options.txt'] });
@@ -270,11 +270,172 @@ d('RPM Spec', 'hash', 'generic', ['rpmspec'], ['.spec']);
 d('Qt Project', 'hash', 'make', ['qmake'], ['.pri']);
 d('Kconfig', 'hash', 'generic', ['kconfig'], [], { files: ['kconfig'] });
 
+
+// ---- More languages (comment syntax verified per language; ambiguous ones are left out) -------
+d('Arduino', 'c', 'c', ['arduino'], ['.ino']);
+d('Processing', 'c', 'jvm', ['processing'], ['.pde']);
+d('AspectJ', 'c', 'jvm', ['aspectj'], ['.aj']);
+d('Beanshell', 'c', 'jvm', ['beanshell'], ['.bsh']);
+d('Ceylon', 'c', 'jvm', ['ceylon'], ['.ceylon']);
+d('Concurnas', 'c', 'jvm', ['concurnas'], ['.conc']);
+d('Cyclone', 'c', 'c', ['cyclone'], ['.cyc']);
+d('Dyvil', 'c', 'jvm', ['dyvil'], ['.dyv']);
+d('Go+', 'c', 'go', ['goplus'], ['.gop']);
+d('Gosu', 'c', 'jvm', ['gosu'], ['.gosu', '.gs']);
+d('Kojo', 'c', 'jvm', ['kojo'], ['.kojo']);
+d('Vala / Genie', 'c', 'jvm', ['vala'], ['.vala', '.vapi']);
+d('Pike', 'c', 'jvm', ['pike'], ['.pike']);
+d('Mint', 'c', 'jvm', ['mint'], ['.mint']);
+d('Opa', 'c', 'jvm', ['opa'], ['.opa']);
+d('X10', 'c', 'jvm', ['x10'], ['.x10']);
+d('X++', 'c', 'jvm', ['xpp'], ['.xpp']);
+d('NXC', 'c', 'c', ['nxc'], ['.nxc']);
+d('NWScript', 'slash', 'c', ['nwscript'], ['.nss']);
+d('Jolie', 'c', 'jvm', ['jolie'], ['.ol']);
+d('TTCN-3', 'c', 'generic', ['ttcn3'], ['.ttcn', '.ttcn3']);
+d('Promela', 'c', 'c', ['promela'], ['.pml']);
+d('PL/I', 'c', 'generic', ['pli'], ['.pl1', '.pli']);
+d('BC', 'c', 'generic', ['bc'], ['.bc']);
+d('Maxima', 'c', 'generic', ['maxima'], ['.max', '.maxima']);
+d('SystemTap', 'c', 'c', ['systemtap'], ['.stp']);
+d('Neko', 'c', 'generic', ['neko'], ['.neko']);
+d('HLA', 'c', 'asm', ['hla'], ['.hla']);
+d('Bicep', 'slash', 'generic', ['bicep'], ['.bicep']);
+d('Cypher', 'slash', 'generic', ['cypher'], ['.cypher']);
+d('QuakeC', 'slash', 'c', ['quakec'], ['.qc']);
+d('Q#', 'slash', 'csharp', ['qsharp'], ['.qs']);
+d('LSL', 'slash', 'c', ['lsl'], ['.lsl']);
+d('MEL', 'slash', 'c', ['mel'], ['.mel']);
+d('Modelica', 'slash', 'generic', ['modelica'], ['.mo']);
+d('Rust Object Notation', 'slash', 'generic', ['ron'], ['.ron']);
+d('Mojom', 'slash', 'generic', ['mojom'], ['.mojom']);
+d('ArkTS', 'c', 'js', ['arkts'], ['.ets']);
+d('Aardio', 'slash', 'generic', ['aardio'], ['.aardio']);
+d('Amber', 'slash', 'generic', ['amber'], ['.ab']);
+d('Ante', 'slash', 'generic', ['ante'], ['.ante']);
+d('Bosque', 'slash', 'generic', ['bosque'], ['.bsq']);
+d('Cadence', 'slash', 'generic', ['cadence'], ['.cdc']);
+d('daScript', 'slash', 'generic', ['dascript'], ['.das']);
+d('Dylan', 'slash', 'generic', ['dylan'], ['.dl', '.dylan']);
+d('DreamMaker', 'slash', 'generic', ['dreammaker'], ['.dm', '.dme']);
+d('Dictu', 'slash', 'generic', ['dictu'], ['.du']);
+d('Elena', 'slash', 'generic', ['elena'], ['.elena']);
+d('Falcon', 'slash', 'generic', ['falcon'], ['.fal']);
+d('Fantom', 'slash', 'jvm', ['fantom'], ['.fan']);
+d('Flix', 'slash', 'generic', ['flix'], ['.flix']);
+d('Felix', 'slash', 'generic', ['felix'], ['.flx']);
+d('Frink', 'slash', 'generic', ['frink'], ['.frink']);
+d('GAML', 'slash', 'generic', ['gaml'], ['.gaml']);
+d('Gravity', 'slash', 'generic', ['gravity'], ['.gravity']);
+d('Holy C', 'slash', 'c', ['holyc'], ['.hc']);
+d('Clean', 'slash', 'func', ['clean'], ['.icl', '.dcl']);
+d('Io', 'slash', 'generic', ['io'], ['.io']);
+d('ICI', 'slash', 'generic', ['ici'], ['.ici']);
+d('Ink', 'slash', 'generic', ['ink'], ['.ink']);
+d('Jakt', 'slash', 'rust', ['jakt'], ['.jakt']);
+d('Koka', 'slash', 'func', ['koka'], ['.kk']);
+d('Kitten', 'slash', 'generic', ['kitten'], ['.ktn']);
+d('Lasso', 'slash', 'generic', ['lasso'], ['.lasso']);
+d('Latino', 'slash', 'generic', ['latino'], ['.lat']);
+d('Lisaac / Cotowali', 'slash', 'generic', ['lisaac'], ['.li']);
+d('Myrddin', 'slash', 'generic', ['myrddin'], ['.myr']);
+d('Quorum', 'slash', 'generic', ['quorum'], ['.quorum']);
+d('Ring', 'slash', 'generic', ['ring'], ['.ring']);
+d('Roy', 'slash', 'js', ['roy'], ['.roy']);
+d('Rune', 'slash', 'rust', ['rune'], ['.rn']);
+d('RiveScript', 'slash', 'generic', ['rivescript'], ['.rive']);
+d('SPWN', 'slash', 'generic', ['spwn'], ['.spwn']);
+d('Tengo', 'slash', 'generic', ['tengo'], ['.tengo']);
+d('Umka', 'slash', 'generic', ['umka'], ['.um']);
+d('Vale', 'slash', 'generic', ['vale'], ['.vale']);
+d('Virgil', 'slash', 'generic', ['virgil'], ['.v3']);
+d('Whiley', 'slash', 'generic', ['whiley'], ['.whiley']);
+d('Wren', 'slash', 'generic', ['wren'], ['.wren']);
+d('WurstScript', 'slash', 'generic', ['wurst'], ['.wurst']);
+d('Xtal', 'slash', 'generic', ['xtal'], ['.xtal']);
+d('BCPL', 'slash', 'c', ['bcpl'], ['.bcl']);
+d('Ć', 'slash', 'c', ['cito'], ['.ci']);
+d('Scilab', 'slash', 'generic', ['scilab'], ['.sce', '.sci', '.scilab']);
+d('Mozart / Oz', 'percent', 'generic', ['oz'], ['.oz']);
+d('LilyPond', 'percent', 'generic', ['lilypond'], ['.ly', '.ily']);
+d('Logtalk', 'percent', 'generic', ['logtalk'], ['.lgt']);
+d('CLU', 'percent', 'generic', ['clu'], ['.clu']);
+d('Cuneiform', 'percent', 'generic', ['cuneiform'], ['.cfl']);
+d('PostScript', 'percent', 'generic', ['postscript'], ['.ps'], { prolog: [{ re: /^%!/, maxLine: 0 }] });
+d('Beta', 'paren', 'generic', ['beta'], ['.bet']);
+d('F*', 'paren', 'func', ['fstar'], ['.fst', '.fsti']);
+d('Modula-3', 'paren', 'generic', ['modula3'], ['.m3', '.i3']);
+d('Oberon', 'paren', 'generic', ['oberon'], ['.obn', '.ob2']);
+d('Zonnon', 'paren', 'generic', ['zonnon'], ['.znn']);
+d('Curry', 'dashes', 'func', ['curry'], ['.curry']);
+d('Egison', 'dashes', 'func', ['egison'], ['.egi']);
+d('Eiffel', 'dashes', 'generic', ['eiffel'], ['.eiff']);
+d('HyperTalk', 'dashes', 'generic', ['hypertalk'], ['.ht']);
+d('MaxScript', 'dashes', 'generic', ['maxscript'], ['.ms']);
+d('Moonscript', 'dashes', 'lua', ['moonscript'], ['.moon']);
+d('Nelua', 'dashes', 'lua', ['nelua'], ['.nelua']);
+d('NetRexx', 'dashes', 'generic', ['netrexx'], ['.nrx']);
+d('occam', 'dashes', 'generic', ['occam'], ['.occam']);
+d('ParaSail', 'dashes', 'generic', ['parasail'], ['.psi']);
+d('Alda', 'hash', 'generic', ['alda'], ['.alda']);
+d('ArkScript', 'hash', 'generic', ['arkscript'], ['.ark']);
+d('Avisynth', 'hash', 'generic', ['avisynth'], ['.avs', '.avsi']);
+d('Boo', 'hash', 'py', ['boo'], ['.boo']);
+d('CFEngine', 'hash', 'generic', ['cfengine'], ['.cf']);
+d('Cobra', 'hash', 'py', ['cobra'], ['.cobra']);
+d('Coconut', 'hash', 'py', ['coconut'], ['.coco']);
+d('Dc', 'hash', 'generic', ['dc'], ['.dc']);
+d('Elvish', 'hash', 'shell', ['elvish'], ['.elv']);
+d('Erg', 'hash', 'py', ['erg'], ['.er']);
+d('Fancy', 'hash', 'ruby', ['fancy'], ['.fy']);
+d('Gentoo Ebuild', 'hash', 'shell', ['ebuild'], ['.ebuild', '.eclass']);
+d('Golo', 'hash', 'generic', ['golo'], ['.golo']);
+d('Icon / Unicon', 'hash', 'generic', ['icon', 'unicon'], ['.icn']);
+d('IcedCoffeeScript', 'hash', 'js', ['icedcoffeescript'], ['.ics']);
+d('Kv', 'hash', 'generic', ['kv'], ['.kv']);
+d('Magik', 'hash', 'generic', ['magik'], ['.magik']);
+d('Minecraft Function', 'hash', 'generic', ['mcfunction'], ['.mcfunction']);
+d('Monte', 'hash', 'generic', ['monte'], ['.mt']);
+d('Nit', 'hash', 'generic', ['nit'], ['.nit']);
+d('Pyret', 'hash', 'generic', ['pyret'], ['.arr']);
+d('RatFor', 'hash', 'generic', ['ratfor'], ['.ratfor']);
+d('Ride', 'hash', 'generic', ['ride'], ['.ride']);
+d('Robot Framework', 'hash', 'generic', ['robotframework'], ['.robot']);
+d('Seed7', 'hash', 'generic', ['seed7'], ['.sd7', '.s7i']);
+d('Zimbu', 'hash', 'generic', ['zimbu'], ['.zu']);
+d('VRML', 'hash', 'generic', ['vrml'], ['.wrl']);
+d('Arturo', 'semi', 'generic', ['arturo'], ['.art']);
+d('Blitz3D', 'semi', 'generic', ['blitz3d'], ['.bb']);
+d('CLIPS', 'semi', 'lisp', ['clips'], ['.clips']);
+d('HSP', 'semi', 'generic', ['hsp'], ['.hsp']);
+d('Ioke', 'semi', 'lisp', ['ioke'], ['.ik']);
+d('Logo', 'semi', 'generic', ['logo'], ['.lg', '.logo']);
+d('mIRC Script', 'semi', 'generic', ['mirc'], ['.mrc']);
+d('PureBasic', 'semi', 'generic', ['purebasic'], ['.pb', '.pbi']);
+d('Rebol / Red', 'semi', 'generic', ['rebol', 'red'], ['.reb', '.rebol', '.red', '.r3']);
+d('Factor', 'bang', 'generic', ['factor'], ['.factor']);
+d('Inform', 'bang', 'generic', ['inform'], ['.inform', '.inf']);
+d('LotusScript', 'apos', 'generic', ['lotusscript'], ['.lss']);
+d('VBA', 'apos', 'generic', ['vba'], ['.vba']);
+d('RealBasic', 'apos', 'generic', ['realbasic'], ['.realbasic', '.rbbas']);
+d('BASIC', 'apos', 'generic', ['basic', 'freebasic'], ['.bas', '.bi'], { prolog: [{ re: /^Attribute\s+VB_/i, maxLine: 5 }] });
+d('ABAP', 'star', 'generic', ['abap'], ['.abap']);
+d('xBase (Clipper/Harbour/FoxPro)', 'star', 'generic', ['xbase', 'clipper', 'harbour'], ['.prg', '.ch']);
+d('APL', 'apl', 'generic', ['apl'], ['.apl', '.dyalog']);
+d('LOLCODE', 'lol', 'generic', ['lolcode'], ['.lol']);
+d('J', 'nb', 'generic', ['j'], ['.ijs']);
+d('M4', 'dnl', 'generic', ['m4'], ['.m4']);
+d('MXML', 'html', 'html', ['mxml'], ['.mxml']);
+d('XUL', 'html', 'html', ['xul'], ['.xul']);
+d('WML', 'html', 'html', ['wml'], ['.wml']);
+d('AIML', 'html', 'html', ['aiml'], ['.aiml']);
+d('OpenLaszlo', 'html', 'html', ['openlaszlo'], ['.lzx']);
+
 // ---------------------------------------------------------------------------------------------
 
 const GLOBAL_PROLOG: readonly PrologRule[] = [
-  { re: /^#!(?!\[)/, maxLine: 0 },
-  { re: /^<\?xml\b/i, maxLine: 0 },
+  { re: /^\s*#!(?!\[)/, maxLine: 1 },
+  { re: /^\s*<\?xml\b/i, maxLine: 0 },
 ];
 
 /** Python and Ruby style encoding cookies (must stay on line 1 or 2). */
@@ -307,6 +468,35 @@ defs.forEach((def, index) => {
 
 const byKey = new Map(specs.map((spec) => [spec.key, spec] as const));
 
+/** Languages added by the user through the `yoCode.customLanguages` setting; they win over built-ins. */
+const customByExt = new Map<string, LanguageSpec>();
+const customByFile = new Map<string, LanguageSpec>();
+
+export interface CustomLanguageEntry {
+  /** ".ext" or an exact file name. */
+  match: string;
+  /** Comment syntax: a line prefix such as // # or --, or two tokens (open then close) for block comments. */
+  comment: string;
+}
+
+/** Replaces the user-defined languages. Returns the entries that could not be used. */
+export function setCustomLanguages(entries: readonly CustomLanguageEntry[]): CustomLanguageEntry[] {
+  customByExt.clear();
+  customByFile.clear();
+  const rejected: CustomLanguageEntry[] = [];
+  for (const entry of entries) {
+    const match = typeof entry?.match === 'string' ? entry.match.trim().toLowerCase() : '';
+    const style = typeof entry?.comment === 'string' ? parseCustomComment(entry.comment) : null;
+    if (!match || !style) {
+      rejected.push(entry);
+      continue;
+    }
+    const spec: LanguageSpec = { key: `custom:${match}`, name: `Custom (${match})`, style, family: 'generic', prolog: GLOBAL_PROLOG };
+    (match.startsWith('.') ? customByExt : customByFile).set(match, spec);
+  }
+  return rejected;
+}
+
 /** Interpreter name (from a shebang) to language. */
 const SHEBANG: Record<string, string> = {
   python: 'python', python2: 'python', python3: 'python', pypy: 'python', pypy3: 'python',
@@ -323,7 +513,9 @@ const OBJC_HINT = /^\s*#\s*(?:import|include)\b|@(?:interface|implementation|pro
 const COQ_HINT = /\b(?:Require\s+Import|Theorem|Lemma|Definition|Inductive|Fixpoint|Proof)\b/;
 const PERL_HINT = /^\s*use\s+(?:strict|warnings|v?5)\b|^\s*sub\s+\w+|\bmy\s+[$@%]|^#!.*perl/m;
 
-const AMBIGUOUS = new Set(['.m', '.v', '.pl', '.t']);
+const LISP_HINT = /\(\s*(?:defun|defvar|defparameter|defmacro|defpackage|in-package|defclass|defmethod|let\*?|setf|format)\b/i;
+
+const AMBIGUOUS = new Set(['.m', '.v', '.pl', '.t', '.cl']);
 
 function find(name: string): LanguageSpec {
   const spec = byKey.get(name.toLowerCase());
@@ -343,6 +535,8 @@ function resolveAmbiguous(ext: string, text: string): LanguageSpec | null {
       return PERL_HINT.test(text) || !/:-/.test(text) ? find('Perl') : find('Prolog');
     case '.t':
       return PERL_HINT.test(text) ? find('Perl') : null;
+    case '.cl':
+      return LISP_HINT.test(text) ? find('Common Lisp') : find('OpenCL');
     default:
       return null;
   }
@@ -379,6 +573,17 @@ function extensionCandidates(base: string): string[] {
  */
 export function resolveLanguage(fsPath: string, languageId: string | undefined, getText: () => string): LanguageSpec | null {
   const base = baseName(fsPath).toLowerCase();
+
+  const customFile = customByFile.get(base);
+  if (customFile) {
+    return customFile;
+  }
+  for (const ext of extensionCandidates(base)) {
+    const custom = customByExt.get(ext);
+    if (custom) {
+      return custom;
+    }
+  }
 
   // Compound extensions first (".blade.php" must win over ".php").
   for (const ext of extensionCandidates(base)) {
@@ -430,10 +635,12 @@ export function resolveLanguage(fsPath: string, languageId: string | undefined, 
 /** Cheap check used before opening files (workspace scans): does the name look supported? */
 export function hasKnownName(fsPath: string): boolean {
   const base = baseName(fsPath).toLowerCase();
-  if (byFile.has(base)) {
+  if (byFile.has(base) || customByFile.has(base)) {
     return true;
   }
-  return extensionCandidates(base).some((ext) => byExt.has(ext)) || AMBIGUOUS.has(extName(base));
+  return (
+    extensionCandidates(base).some((ext) => byExt.has(ext) || customByExt.has(ext)) || AMBIGUOUS.has(extName(base))
+  );
 }
 
 export function allLanguages(): readonly LanguageSpec[] {

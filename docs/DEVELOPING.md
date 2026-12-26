@@ -3,10 +3,11 @@
 ```powershell
 npm install
 npm run compile      # TypeScript -> out/
-npm run test:unit    # 49 tests, no VS Code needed
+npm run test:unit    # 75 tests, no VS Code needed
 npm run lint
 npm test             # unit tests + integration tests in a real VS Code (downloads VS Code once)
 npm run docs         # regenerate docs/LANGUAGES.md
+npm run test:corpus  # coverage of Tests/"Coding Languages" (needs the Tests folder)
 npm run package      # build file-header-comments-<version>.vsix
 ```
 
@@ -30,3 +31,10 @@ Add an entry to `STYLES` in `src/core/commentStyles.ts`. List any character sequ
 ## Improving stub detection
 
 `src/core/stubs.ts` holds the heuristics (`NOT_IMPLEMENTED`, `PLACEHOLDER_COMMENT`, `ACTION_VERB`, ...). Add a case to `src/test/unit/stubs.test.ts` first, then adjust.
+
+## Releasing
+
+Bump `version` in `package.json` and push to `master` (or run `.\scripts\release.ps1`). The Release
+workflow builds `file-header-comments-<version>.vsix` plus its `.sha256` and publishes a GitHub Release;
+installed copies update themselves. The first release is created by the first push after this
+version lands on `master`.

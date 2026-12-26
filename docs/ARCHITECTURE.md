@@ -20,6 +20,12 @@ src/
     aiFormat.ts           prompt builder and parser for model answers
     plan.ts               prepare() decides, buildEdit() computes the exact text edit
     semaphore.ts          limits concurrent AI requests
+    gitignore.ts          .gitignore / glob matching (also used for excludeGlobs)
+    encoding.ts           byte-exact reading and writing: UTF-8, UTF-16, legacy ANSI
+    scanCache.ts          remembers handled files (path, mtime, size) between scans
+    walker.ts             streaming directory walker (symlink-safe, gitignore-aware)
+    bulk.ts               the whole-project engine: worker pool, cache, report
+    update.ts             self-update: versions, safe HTTP, zip reader, verified download
 
   ai/
     modelProvider.ts      finds a chat model, backs off on errors, reports state
@@ -28,7 +34,8 @@ src/
   services/
     annotator.ts          the only code that opens documents, applies edits and saves
     triggers.ts           when to annotate: view, save, create, startup, settings
-    workspaceScan.ts      sync or remove across the workspace
+    bulkScan.ts           VS Code side of the whole-project scan (progress, report, AI hook)
+    updater.ts            schedules update checks and talks to the user
 
   commands/index.ts       command registration
   ui/                     logger, status bar, quick-pick menu
@@ -83,3 +90,21 @@ Notes:
 ```
 
 The hash covers the file body (header excluded) plus a format version, so changing the code makes the header stale while editing the header text does not. `(static)` marks offline headers, which are replaced when an AI model becomes available.
+
+## Whole-project scans (core/bulk.ts)
+
+A scan never opens editor documents. The walker streams entries, `N` workers pull from it,
+each file goes `stat -> cache check -> read -> decode -> prepare -> describe -> buildEdit ->
+re-check mtime -> write -> cache`. Because `prepare` and `buildEdit` are the same pure
+functions the editor path uses, a scanned file is byte-identical to one written on open.
+
+Directory exclusions (`isExcludedPath(path, root)`) are evaluated on the path *below the scan
+root*. Passing the root matters: without it a project living under a folder named `build` or
+`bin` would be excluded as a whole.
+
+## Updates (core/update.ts)
+
+`releases/latest` is read without following the redirect (the tag is in the Location header),
+the asset is `<package name>-<version>.vsix` under `releases/download/<tag>/`, and an optional
+`.sha256` next to it is checked. The package is opened with a small zip reader and must be the
+same `name` and `publisher` at exactly the tagged version before VS Code is asked to install it.
